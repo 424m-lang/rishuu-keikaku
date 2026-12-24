@@ -66,8 +66,8 @@
     const d = defaultState();
     if (!s || typeof s !== 'object') return d;
     const st = s.settings || {};
-    d.settings.major = C.MAJORS[st.major] ? st.major : '';
-    d.settings.subMajor = C.MAJORS[st.subMajor] ? st.subMajor : '';
+    d.settings.major = C.MAJORS[st.major] || st.major === L.NO_MAJOR ? st.major : '';
+    d.settings.subMajor = C.MAJORS[st.subMajor] && !L.skipsMajor(st) ? st.subMajor : ''; // 副専攻は専攻修了が前提
     d.settings.gradMode = ['4', '3', '3.5'].indexOf(String(st.gradMode)) >= 0 ? String(st.gradMode) : '4';
     d.settings.gradSchool = !!st.gradSchool;
     d.settings.currentYear = st.currentYear ? String(clampYear(st.currentYear)) : '';
@@ -185,7 +185,8 @@
     const g = R.graduation.total;
     $('#header-meta').innerHTML =
       '<span class="pill">現在 <strong>' + cg + '年次</strong>' + esc(L.fiscalYearLabel(cg)) + '</span>' +
-      '<span class="pill">専攻 <strong>' + (major ? esc(major.label) : '未設定') + '</strong></span>' +
+      (L.skipsMajor(state.settings) ? '<span class="pill">専攻修了 <strong>目指さない</strong></span>'
+        : '<span class="pill">専攻 <strong>' + (major ? esc(major.label) : '未設定') + '</strong></span>') +
       '<span class="pill">修得 <strong class="num">' + g.earned + '</strong> / ' + g.min + ' 単位</span>' +
       '<span class="pill">GPA <strong class="num">' + fmt(R.gpa.overall.gpa) + '</strong></span>';
     document.querySelectorAll('.tab').forEach((b) => {
@@ -199,6 +200,7 @@
     const cg = R.currentGrade;
     const annual = R.annual.find((a) => a.year === cg) || { total: 0, registered: 0, planned: 0 };
     const mp = R.major;
+    const noMajor = L.skipsMajor(state.settings);
     const gradBadge = REQ_BADGE[g.ok.earned ? 'done' : g.ok.enrolled ? 'enrolled' : g.ok.planned ? 'planned' : 'short'];
     const majorBadge = mp ? REQ_BADGE[mp.ok.earned ? 'done' : mp.ok.enrolled ? 'enrolled' : mp.ok.planned ? 'planned' : 'short'] : null;
 
@@ -214,8 +216,8 @@
       (R.gpa.expected.count ? '<div class="tile__proj">予想GPT <strong class="num">' + fmt(R.gpa.projected.gpt, 0) + '</strong>' + gptDelta(R.gpa.projected.gpt, R.gpa.overall.gpt) + '</div>' : '') +
       '<div class="tile__note">Σ(単位数×GP)</div></div>' +
       '<div class="tile"><div class="tile__label">専攻修了' + (mp ? '（' + esc(C.MAJORS[mp.major].short) + '）' : '') + '</div><div class="tile__value" style="font-size:18px;margin-top:10px">' +
-      (mp ? badge(majorBadge[0], majorBadge[1]) : '<span class="muted" style="font-size:14px">専攻未設定</span>') + '</div>' +
-      '<div class="tile__note">' + (mp ? '①②③・※・★の条件' : '<a href="#settings" data-action="tab" data-tab="settings">設定で専攻を選ぶ</a>') + '</div></div>' +
+      (mp ? badge(majorBadge[0], majorBadge[1]) : '<span class="muted" style="font-size:14px">' + (noMajor ? '目指さない' : '専攻未設定') + '</span>') + '</div>' +
+      '<div class="tile__note">' + (mp ? '①②③・※・★の条件' : noMajor ? '卒業には影響しません' : '<a href="#settings" data-action="tab" data-tab="settings">設定で専攻を選ぶ</a>') + '</div></div>' +
       '<div class="tile"><div class="tile__label">' + cg + '年次の履修単位</div><div class="tile__value num">' + annual.total + '<small>/ ' + C.RULES.annualCap + '</small></div>' +
       '<div class="tile__note">登録 ' + annual.registered + '・履修予定 ' + annual.planned + '（年間履修上限）</div></div>' +
       '</div>';
@@ -509,14 +511,33 @@
   }
 
   // ===================== 専攻修了 =====================
+  /** 専攻・副専攻の選択欄（「専攻修了」と「設定・データ」で共通） */
+  function majorFields(s) {
+    const keys = Object.keys(C.MAJORS);
+    const noMajor = L.skipsMajor(s);
+    const majorOpts = [['', '未設定']].concat(keys.map((k) => [k, C.MAJORS[k].label]), [[L.NO_MAJOR, '専攻修了を目指さない']]);
+    const subOpts = [['', 'なし']].concat(noMajor ? [] : keys.filter((k) => k !== s.major).map((k) => [k, C.MAJORS[k].label]));
+    return '<label class="field"><span>専攻</span><select class="select" data-setting="major">' + options(majorOpts, s.major) + '</select></label>' +
+      '<label class="field"><span>副専攻（任意）</span><select class="select" data-setting="subMajor"' + (noMajor ? ' disabled title="副専攻は専攻を修了することが前提です"' : '') + '>' + options(subOpts, s.subMajor) + '</select></label>';
+  }
+
   function viewMajor() {
     const s = state.settings;
-    const majorOpts = [['', '未設定']].concat(Object.keys(C.MAJORS).map((k) => [k, C.MAJORS[k].label]));
+    const noMajor = L.skipsMajor(s);
     const head = '<section class="card"><div class="toolbar" style="margin:0">' +
-      '<label class="field"><span>専攻</span><select class="select" data-setting="major">' + options(majorOpts, s.major) + '</select></label>' +
-      '<label class="field"><span>副専攻（任意）</span><select class="select" data-setting="subMajor">' + options([['', 'なし']].concat(Object.keys(C.MAJORS).filter((k) => k !== s.major).map((k) => [k, C.MAJORS[k].label])), s.subMajor) + '</select></label>' +
+      majorFields(s) +
       '</div>' + (L.isEarlyMode(s.gradMode) ? '<p class="small" style="margin:8px 0 0">卒業予定: <strong>' + esc(GRAD_MODE_LABEL[s.gradMode]) + '</strong><span class="muted">（「設定・データ」で変更できます）</span></p>' : '') +
       '<p class="small muted" style="margin:8px 0 0">専攻の選択は2年次終了時、配属は3年次第1クォータ。原則として3年次以降の専攻変更はできません。</p></section>';
+
+    // 専攻修了を目指さない場合の説明
+    const skipCard = !noMajor ? '' : '<section class="card"><div class="card__head"><div><h2 class="card__title">専攻修了を目指さない場合</h2>' +
+      '<p class="card__desc">卒業要件だけで計算し、専攻修了に関わるチェックやアドバイスは表示しません。</p></div></div>' +
+      '<ul class="small" style="margin:0;padding-left:18px">' +
+      '<li>卒業と学位には影響しません。卒業要件は在学期間と、区分ごとの必要単位を含む124単位以上で、学位は学群で決まります。</li>' +
+      '<li>卒業時に専攻の修了証明書は発行されません。副専攻も、専攻を修了することが前提なので修了できません。</li>' +
+      '<li>専攻を修了する見込みのときに卒業見込証明書へ書かれる「専攻の修了見込み」が付きません。</li>' +
+      '<li>大学院への進学などで専攻修了や卒業研究が条件になるかは、このツールでは確認できていません。教務課・指導教員に確認してください。</li>' +
+      '<li>後から目指すことにした場合は、上の「専攻」を選び直すと、登録した科目をもとに計算し直します。</li></ul></section>';
 
     // 2専攻の比較
     const both = Object.keys(C.MAJORS).map((k) => L.majorProgress(R.list, k, s.gradMode));
@@ -530,13 +551,13 @@
           '<td>' + badge(REQ_BADGE[okKey][0], REQ_BADGE[okKey][1]) + '</td></tr>';
       }).join('') + '</tbody></table></div></section>';
 
-    // 専攻選択条件
+    // 専攻配属の条件
     const ms = R.majorSelection;
-    const msCard = '<section class="card"><div class="card__head"><div><h2 class="card__title">専攻選択の条件</h2><p class="card__desc">2年次終了時の修得単位が60単位未満の場合は専攻を選択できません（2年次までに登録した科目で計算）。</p></div></div>' +
+    const msCard = '<section class="card"><div class="card__head"><div><h2 class="card__title">専攻配属の条件</h2><p class="card__desc">2年次終了時の修得単位が60単位以上なら、3年次第1クォータに専攻へ配属されます。60単位未満の場合は、60単位以上になったクォータの末に配属できます（2年次までに登録した科目で計算）。</p></div></div>' +
       reqBar({ label: '2年次終了時の修得単位', min: ms.min, earned: ms.earned, enrolled: ms.enrolled, planned: ms.planned, status: ms.earned >= ms.min ? 'done' : ms.enrolled >= ms.min ? 'enrolled' : ms.planned >= ms.min ? 'planned' : 'short' }) + '</section>';
 
     const mp = R.major;
-    if (!mp) return '<div class="stack">' + head + cmp + msCard + '</div>';
+    if (!mp) return '<div class="stack">' + head + skipCard + cmp + msCard + '</div>';
 
     const groups = '<section class="card"><div class="card__head"><div><h2 class="card__title">' + esc(mp.label) + ' の修了要件</h2>' +
       '<p class="card__desc">各区分で○印の付いた科目の単位だけを数えます。満たすと卒業時に専攻の修了証明書が発行されます。</p></div>' + levelLegend() + '</div>' +
@@ -570,7 +591,7 @@
     if (sm) {
       const mainKey = sm.mainOk.earned ? 'done' : sm.mainOk.enrolled ? 'enrolled' : sm.mainOk.planned ? 'planned' : 'short';
       subCard = '<section class="card"><div class="card__head"><div><h2 class="card__title">副専攻: ' + esc(sm.label) + '</h2>' +
-        '<p class="card__desc">専攻修了を前提に、副専攻とする専攻の①工学系共通・専門基礎（16）と②専門発展（10）の最低単位を満たすこと。専攻と同じ科目を両方に数えてよいかは便覧に明記がないため、ここでは区別せずに数えています（「専攻及び副専攻に関する取扱要領」で確認してください）。</p></div></div>' +
+        '<p class="card__desc">専攻修了を前提に、副専攻とする専攻の①工学系共通・専門基礎（16）と②専門発展（10）の最低単位を満たすこと。専攻と同じ科目を両方に数えてよいかは便覧や取扱要領に明記がないため、ここでは区別せずに数えています（教務課に確認してください）。</p></div></div>' +
         '<p class="small" style="margin:0 0 10px">前提の専攻修了: ' + badge(REQ_BADGE[mainKey][0], REQ_BADGE[mainKey][1]) + '</p>' +
         '<div class="req-list">' + sm.groups.map((g) => reqBar(g)).join('') + '</div></section>';
     }
@@ -735,8 +756,7 @@
     const s = state.settings;
     const auto = L.currentGrade({});
     const settings = '<section class="card"><div class="card__head"><h2 class="card__title">設定</h2></div><div class="form-grid">' +
-      '<label class="field"><span>専攻</span><select class="select" data-setting="major">' + options([['', '未設定']].concat(Object.keys(C.MAJORS).map((k) => [k, C.MAJORS[k].label])), s.major) + '</select></label>' +
-      '<label class="field"><span>副専攻（任意）</span><select class="select" data-setting="subMajor">' + options([['', 'なし']].concat(Object.keys(C.MAJORS).filter((k) => k !== s.major).map((k) => [k, C.MAJORS[k].label])), s.subMajor) + '</select></label>' +
+      majorFields(s) +
       '<label class="field"><span>卒業予定</span><select class="select" data-setting="gradMode">' + options([['4', '4年で卒業'], ['3.5', '3年次半卒業'], ['3', '3年次卒業']], s.gradMode) + '</select></label>' +
       '<label class="field"><span>現在の学年</span><select class="select" data-setting="currentYear">' + options([['', '自動（今日の日付から: ' + auto + '年次）']].concat([1, 2, 3, 4, 5, 6].map((y) => [String(y), y + '年次'])), s.currentYear) + '</select></label>' +
       '</div><label class="check" style="margin-top:12px"><input type="checkbox" data-setting="gradSchool"' + (s.gradSchool ? ' checked' : '') + '>本学大学院（修士課程）に進学予定（3年次卒業の条件）</label>' +
@@ -758,7 +778,7 @@
       '<dt>他学群専門科目</dt><dd>16単位まで卒業要件に算入（専門科目60単位には含まない。年間48単位の上限には含む）</dd>' +
       '<dt>年間履修上限</dt><dd>48単位（卒業要件外科目・教職・学芸員の科目は含まない）</dd>' +
       '<dt>単位互換</dt><dd>卒業要件への算入は高知大学・高知県立大学 各8単位、放送大学 4単位まで。放送大学科目は卒業までに2科目まで</dd>' +
-      '<dt>専攻</dt><dd>AI・データサイエンス専攻／デジタルイノベーション専攻。2年次終了時の修得単位60単位未満は専攻を選択できない</dd>' +
+      '<dt>専攻</dt><dd>AI・データサイエンス専攻／デジタルイノベーション専攻。2年次終了時に60単位以上なら3年次第1クォータに配属。60単位未満の場合は、60単位以上になったクォータの末に配属できる</dd>' +
       '<dt>専攻修了</dt><dd>○印の科目で ①工学系共通・専門基礎 16、②専門発展 10、③専攻領域 16 単位以上。※印は履修登録必須、★印（卒業研究・学士特別研究）は修得必須</dd>' +
       '<dt>副専攻</dt><dd>専攻修了を前提に、副専攻とする専攻の①②の最低単位を満たすこと</dd>' +
       '<dt>早期卒業</dt><dd>3年次卒業: 本学大学院進学・3年次終了時に卒業要件単位・GPA2.8以上。3年次半卒業: 3年次終了時120単位以上・学士特別研究合格</dd>' +
@@ -767,11 +787,12 @@
       '<h3 class="section-title">出典</h3><ul class="small" style="margin:0;padding-left:18px">' +
       '<li><a href="https://sites.google.com/kochi-tech.ac.jp/kut-studenthandbook/%E5%AD%A6%E7%94%9F%E4%BE%BF%E8%A6%A7%E4%BB%A4%E5%92%8C%E5%B9%B4%E5%BA%A6" target="_blank" rel="noopener">高知工科大学 学生便覧（令和5～8年度）</a>（卒業 R6-8、R7専攻・副専攻制度、履修、授業）</li>' +
       '<li>令和7年度 授業科目表・専攻修了要件表（冊子 P26～27、P35～36）</li>' +
+      '<li><a href="https://www.kppuc.ac.jp/regulations/rule/614.html" target="_blank" rel="noopener">専攻及び副専攻に関する取扱要領</a>（令和8年4月1日改正、令和7年度入学生から適用）: 専攻配属の条件、修了証明書</li>' +
       '<li>令和7年度 学生便覧の修正について（2025/8/20）: データ＆イノベーション学群に関係する修正はありません</li>' +
       '<li>冊子以降の変更（利用者からの連絡）: IoT概論を専門基礎科目から工学系共通科目へ変更</li></ul>' +
       '<h3 class="section-title">注意</h3><ul class="small muted" style="margin:0;padding-left:18px">' +
       '<li>冊子（令和7年度）の発行後に決まった科目の新設・廃止は反映していません（利用者から連絡のあったIoT概論を除く）。一覧にない科目は「一覧にない科目を追加」から登録してください。</li>' +
-      '<li>専攻と副専攻で同じ科目を二重に数えてよいか、3年次半卒業で卒業研究をどう扱うかなどは便覧に明記がないため、「専攻及び副専攻に関する取扱要領」や教務課で確認してください。</li>' +
+      '<li>専攻と副専攻で同じ科目を二重に数えてよいか、3年次半卒業で卒業研究をどう扱うかなどは便覧や取扱要領に明記がないため、教務課に確認してください。</li>' +
       '<li>GPTは一般的な定義（Σ(単位数×GP)）で計算しています。</li></ul></section>';
 
     return '<div class="stack"><div class="grid grid-2">' + settings + data + '</div>' + ruleCard + '</div>';
@@ -1062,7 +1083,7 @@
     if (el.dataset.setting) {
       const k = el.dataset.setting;
       state.settings[k] = el.type === 'checkbox' ? el.checked : el.value;
-      if (k === 'major' && state.settings.subMajor === state.settings.major) state.settings.subMajor = '';
+      if (k === 'major' && (state.settings.subMajor === state.settings.major || L.skipsMajor(state.settings))) state.settings.subMajor = '';
       save();
       render();
       return;

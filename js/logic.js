@@ -404,7 +404,13 @@
     };
   }
 
-  /** 専攻選択の条件（2年次終了時の修得単位が60単位以上） */
+  /** 専攻の設定で「専攻修了を目指さない」を選んでいるか（専攻に関わるチェックとアドバイスを出さない） */
+  const NO_MAJOR = 'none';
+  function skipsMajor(settings) {
+    return !!settings && settings.major === NO_MAJOR;
+  }
+
+  /** 専攻配属の条件（2年次終了時の修得単位が60単位以上なら3年次第1クォータに配属） */
   function majorSelection(list) {
     const upTo2 = list.filter((c) => c.year <= 2);
     return {
@@ -497,11 +503,11 @@
       if (a.over) push('danger', a.year + '年次・' + fiscalYearLabel(a.year) + ' の履修単位が年間履修上限48単位を超えています', '登録済み ' + a.registered + ' + 履修予定 ' + a.planned + ' = ' + a.total + ' 単位。卒業要件外科目・教職・学芸員科目は上限に含まれません。');
     });
 
-    // 専攻選択
+    // 専攻配属
     const ms = results.majorSelection;
-    if (cg <= 2) {
-      if (ms.planned < ms.min) push('danger', '専攻選択の条件（2年次終了時に' + ms.min + '単位以上）を、履修予定を含めても満たしていません', '2年次までの単位: 修得済み ' + ms.earned + ' / 履修予定を含め ' + ms.planned + ' 単位。60単位未満だと専攻を選択できません。');
-      else if (ms.enrolled < ms.min) push('warn', '専攻選択の条件（2年次終了時に' + ms.min + '単位以上）は、予定の科目まで修得して達成する計画です', '2年次までの単位: 修得済み ' + ms.earned + ' / 履修中を含め ' + ms.enrolled + ' / 履修予定を含め ' + ms.planned + ' 単位');
+    if (cg <= 2 && !skipsMajor(settings)) {
+      if (ms.planned < ms.min) push('warn', '2年次終了時の単位が、履修予定を含めても' + ms.min + '単位に届かず、専攻への配属が遅れる見込みです', '2年次までの単位: 修得済み ' + ms.earned + ' / 履修予定を含め ' + ms.planned + ' 単位。' + ms.min + '単位以上なら3年次第1クォータに配属されます。届かない場合は、' + ms.min + '単位以上になったクォータの末に配属できます。');
+      else if (ms.enrolled < ms.min) push('info', '専攻配属の条件（2年次終了時に' + ms.min + '単位以上）は、履修予定の科目まで修得すれば満たせます', '2年次までの単位: 修得済み ' + ms.earned + ' / 履修中を含め ' + ms.enrolled + ' / 履修予定を含め ' + ms.planned + ' 単位');
     }
 
     // 専攻修了
@@ -525,8 +531,8 @@
         }
       });
       if (mp.ok.earned) push('ok', mlabel + 'の修了要件をすべて満たしています', '');
-    } else {
-      push('info', '専攻が未設定です', '「設定」で専攻を選ぶと、専攻修了要件のチェックと履修候補が表示されます（専攻選択は2年次終了時、配属は3年次第1クォータ）。');
+    } else if (!skipsMajor(settings)) {
+      push('info', '専攻が未設定です', '「設定・データ」で専攻を選ぶと、専攻修了要件のチェックと履修候補が表示されます。専攻修了を目指さない場合は「専攻修了を目指さない」を選んでください。');
     }
 
     // 不合格の科目
@@ -550,7 +556,7 @@
       if (h.bachelorSpecial === 'none' || h.bachelorSpecial === 'failed') push('warn', '3年次半卒業: 学士特別研究（4単位）の合格が必要です', '学士特別研究を必ず履修登録してください。');
     }
 
-    if (!list.length) push('info', 'まだ科目が登録されていません', '「科目の登録」タブから、修得済みの科目やこれから取りたい科目を追加してください。');
+    if (!list.length) push('info', 'まだ科目が登録されていません', '「科目を追加」タブから、修得済みの科目やこれから取りたい科目を追加してください。');
 
     const rank = { danger: 0, warn: 1, info: 2, ok: 3 };
     return out.sort((a, b) => rank[a.level] - rank[b.level]);
@@ -578,7 +584,7 @@
   const API = {
     countable, gpaEligible, expectedInList, currentGrade, fiscalYearLabel, prepare, countCredits, graduation,
     majorProgress, subMajorProgress, gpaInList, gpaReport, requiredAverageGp,
-    annualLoad, earlyGraduation, isEarlyMode, hiddenForMode, defaultStatusForYear, majorSelection, majorCandidates, categoryCandidates,
+    annualLoad, earlyGraduation, isEarlyMode, hiddenForMode, defaultStatusForYear, NO_MAJOR, skipsMajor, majorSelection, majorCandidates, categoryCandidates,
     courseState, advice, computeAll, orderKey, TERM_LIST
   };
   root.KUT_LOGIC = API;

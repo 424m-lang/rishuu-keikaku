@@ -375,3 +375,42 @@ test('授業科目表: 放送大学科目の開講時期は2学期（それ以�
   assert.ok(CAT.TERMS.indexOf('2学期') >= 0);
   assert.equal(CAT.byId('日本国憲法').term, null);
 });
+
+test('専攻修了を目指さない: 専攻のチェックとアドバイスを出さず、卒業要件とGPAはそのまま計算する', () => {
+  const today = new Date(2026, 11, 24); // 2年次
+  const courses = [rec('日本国憲法'), rec('IoT概論', { year: 2, grade: 'B' })];
+  const run = (settings) => L.computeAll({ settings, courses }, today);
+  const none = run({ major: L.NO_MAJOR, subMajor: 'di' });
+  const ai = run({ major: 'ai' });
+  const unset = run({ major: '' });
+
+  // 卒業要件の区分名「専攻領域」は除き、専攻に関わるアドバイスだけを見る
+  const aboutMajor = (a) => /専攻(?!領域)/.test(a.title);
+
+  assert.equal(none.major, null);
+  assert.equal(none.subMajor, null);
+  assert.deepEqual(none.advice.filter(aboutMajor).map((a) => a.title), []);
+  assert.ok(ai.advice.some(aboutMajor));
+  assert.ok(unset.advice.some((a) => a.title === '専攻が未設定です'));
+  assert.deepEqual(none.graduation, ai.graduation);
+  assert.deepEqual(none.gpa, ai.gpa);
+  // 卒業要件のアドバイスは残る
+  assert.ok(none.advice.some((a) => /卒業に必要な総単位/.test(a.title)));
+});
+
+test('専攻修了を目指さない: 3年次半卒業で必要な学士特別研究の確認は残る', () => {
+  const r = L.computeAll({ settings: { major: L.NO_MAJOR, gradMode: '3.5' }, courses: [rec('日本国憲法')] }, new Date(2026, 11, 24));
+  assert.ok(r.advice.some((a) => /学士特別研究（4単位）の合格が必要/.test(a.title)));
+});
+
+test('専攻配属の条件: 60単位に届かないときは「選択できない」ではなく、配属が遅れることを知らせる', () => {
+  const find = (courses) => L.computeAll({ settings: { major: 'ai' }, courses }, new Date(2026, 11, 24)).advice.find((a) => /専攻への配属|専攻配属の条件/.test(a.title));
+  const big = (credits, opts) => rec('テスト科目' + credits, Object.assign({ credits, cat: 'senmon', sub: 'kiso', year: 1 }, opts));
+  const short = find([big(59)]);
+  assert.equal(short.level, 'warn');
+  assert.match(short.detail, /60単位以上になったクォータの末に配属できます/);
+  assert.doesNotMatch(short.title + short.detail, /選択できません/);
+  const planned = find([big(40), big(20, { year: 2, status: 'planned', grade: '' })]);
+  assert.equal(planned.level, 'info');
+  assert.equal(find([big(60)]), undefined);
+});
